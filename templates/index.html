@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chessmate — Neural Chess Engine</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:         #0a0a0a;
+    --surface:    #111111;
+    --surface2:   #1a1a1a;
+    --border:     #2a2a2a;
+    --gold:       #c9a84c;
+    --gold-light: #e8c96a;
+    --text:       #e8e8e8;
+    --text-dim:   #666666;
+    --white-sq:   #f0d9b5;
+    --dark-sq:    #b58863;
+    --select:     #5c8aff;
+    --legal:      rgba(92,255,130,0.45);
+    --last-move:  rgba(201,168,76,0.4);
+    --check:      rgba(255,60,60,0.5);
+    --heat-0:     transparent;
+    --w: 600px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow-x: hidden;
+  }
+
+  /* ── Grain overlay ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none; z-index: 9999; opacity: 0.4;
+  }
+
+  /* ── Header ── */
+  header {
+    padding: 24px 40px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(180deg, #111 0%, transparent 100%);
+  }
+
+  .logo {
+    font-family: 'Playfair Display', serif;
+    font-size: 28px;
+    font-weight: 900;
+    color: var(--gold);
+    letter-spacing: -0.5px;
+  }
+
+  .logo span { color: var(--text); }
+
+  .tagline {
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 3px;
+    text-transform: uppercase;
+  }
+
+  /* ── Layout ── */
+  .app {
+    display: flex;
+    gap: 32px;
+    padding: 40px;
+    max-width: 1200px;
+    margin: 0 auto;
+    width: 100%;
+    flex: 1;
+    align-items: flex-start;
+  }
+
+  /* ── Left Panel ── */
+  .left-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 200px;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 20px;
+  }
+
+  .panel-title {
+    font-size: 10px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 16px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* ── Turn indicator ── */
+  .turn-display {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .turn-dot {
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    transition: all 0.3s ease;
+  }
+
+  .turn-dot.white { background: #f0f0f0; border-color: #aaa; }
+  .turn-dot.black { background: #1a1a1a; border-color: #555; }
+
+  .turn-label {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+  }
+
+  /* ── Score bar ── */
+  .score-section { margin-top: 4px; }
+
+  .score-value {
+    font-family: 'Playfair Display', serif;
+    font-size: 36px;
+    font-weight: 700;
+    color: var(--gold);
+    line-height: 1;
+    margin-bottom: 10px;
+  }
+
+  .score-bar-wrap {
+    height: 6px;
+    background: #222;
+    border-radius: 3px;
+    overflow: hidden;
+    margin-bottom: 8px;
+  }
+
+  .score-bar {
+    height: 100%;
+    background: linear-gradient(90deg, var(--gold), var(--gold-light));
+    border-radius: 3px;
+    transition: width 0.5s cubic-bezier(.4,0,.2,1);
+    width: 50%;
+  }
+
+  .score-labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    color: var(--text-dim);
+  }
+
+  /* ── Status message ── */
+  .status-msg {
+    font-size: 12px;
+    padding: 10px 12px;
+    border-radius: 3px;
+    background: var(--surface2);
+    border-left: 3px solid var(--gold);
+    color: var(--text);
+    min-height: 38px;
+    display: flex;
+    align-items: center;
+    transition: all 0.3s ease;
+  }
+
+  .status-msg.check    { border-left-color: #ff6b6b; }
+  .status-msg.win      { border-left-color: #51cf66; }
+
+  /* ── Controls ── */
+  .controls { display: flex; flex-direction: column; gap: 8px; }
+
+  .btn {
+    padding: 10px 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    border-radius: 3px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    width: 100%;
+    text-align: left;
+  }
+
+  .btn:hover { border-color: var(--gold); color: var(--gold); background: rgba(201,168,76,0.05); }
+  .btn.primary { border-color: var(--gold); color: var(--gold); }
+  .btn.primary:hover { background: rgba(201,168,76,0.1); }
+
+  /* ── Toggle ── */
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+
+  .toggle-label { font-size: 11px; color: var(--text-dim); }
+
+  .toggle {
+    width: 36px; height: 20px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    cursor: pointer;
+    position: relative;
+    transition: background 0.2s;
+  }
+
+  .toggle.on { background: var(--gold); border-color: var(--gold); }
+
+  .toggle::after {
+    content: '';
+    position: absolute;
+    width: 14px; height: 14px;
+    background: white;
+    border-radius: 50%;
+    top: 2px; left: 2px;
+    transition: transform 0.2s;
+  }
+
+  .toggle.on::after { transform: translateX(16px); }
+
+  /* ── Move history ── */
+  .move-list {
+    font-size: 11px;
+    color: var(--text-dim);
+    max-height: 160px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .move-list::-webkit-scrollbar { width: 3px; }
+  .move-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .move-pair {
+    display: grid;
+    grid-template-columns: 20px 1fr 1fr;
+    gap: 6px;
+    padding: 3px 0;
+  }
+
+  .move-num { color: var(--text-dim); }
+  .move-san { color: var(--text); cursor: pointer; }
+  .move-san:hover { color: var(--gold); }
+
+  /* ── Board ── */
+  .board-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .board-container {
+    position: relative;
+    width: var(--w);
+    height: var(--w);
+  }
+
+  .board-grid {
+    width: 100%;
+    height: 100%;
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    grid-template-rows: repeat(8, 1fr);
+    border: 2px solid var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+    box-shadow: 0 0 60px rgba(0,0,0,0.8), 0 0 0 1px #333;
+  }
+
+  .square {
+    position: relative;
+    cursor: pointer;
+    transition: filter 0.15s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .square:hover { filter: brightness(1.15); }
+  .square.light { background: var(--white-sq); }
+  .square.dark  { background: var(--dark-sq); }
+  .square.selected { background: var(--select) !important; }
+  .square.last-from,
+  .square.last-to   { background: var(--last-move) !important;
+                       mix-blend-mode: multiply; }
+  .square.in-check  { background: var(--check) !important; }
+
+  /* Legal move dot */
+  .square.legal::after {
+    content: '';
+    position: absolute;
+    width: 28%;
+    height: 28%;
+    background: rgba(20, 20, 20, 0.35);
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .square.legal.has-piece::after {
+    width: 88%; height: 88%;
+    background: transparent;
+    border: 4px solid rgba(20,20,20,0.3);
+    border-radius: 50%;
+  }
+
+  /* Saliency overlay */
+  .saliency-overlay {
+    position: absolute; inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.4s ease;
+    z-index: 1;
+  }
+
+  .saliency-overlay.visible { opacity: 1; }
+
+  .sal-cell {
+    position: absolute;
+    transition: background 0.4s ease;
+  }
+
+  /* Piece */
+  .piece {
+    font-size: clamp(28px, 6vw, 54px);
+    line-height: 1;
+    position: relative;
+    z-index: 3;
+    user-select: none;
+    pointer-events: none;
+    filter: drop-shadow(0 2px 3px rgba(0,0,0,0.4));
+    transition: transform 0.15s ease;
+  }
+
+  .square:hover .piece { transform: scale(1.08); }
+
+  /* Coords */
+  .coord-file {
+    position: absolute;
+    bottom: 2px; right: 4px;
+    font-size: 9px;
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 500;
+    opacity: 0.6;
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  .coord-rank {
+    position: absolute;
+    top: 2px; left: 4px;
+    font-size: 9px;
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 500;
+    opacity: 0.6;
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  /* ── Right panel ── */
+  .right-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 200px;
+  }
+
+  /* ── Saliency legend ── */
+  .sal-legend {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .sal-grad {
+    height: 8px;
+    flex: 1;
+    border-radius: 4px;
+    background: linear-gradient(90deg, transparent, rgba(255,80,80,0.3), rgba(255,80,80,0.9));
+    border: 1px solid var(--border);
+  }
+
+  .sal-legend-label { font-size: 10px; color: var(--text-dim); }
+
+  /* ── Captured pieces ── */
+  .captured { font-size: 16px; letter-spacing: 2px; min-height: 24px; }
+
+  /* ── Animations ── */
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .panel { animation: fadeIn 0.4s ease both; }
+
+  @keyframes pulse {
+    0%,100% { box-shadow: 0 0 0 0 rgba(201,168,76,0.4); }
+    50%      { box-shadow: 0 0 0 8px rgba(201,168,76,0); }
+  }
+
+  .board-container.your-turn { animation: pulse 2s infinite; }
+
+  /* ── Responsive ── */
+  @media (max-width: 900px) {
+    :root { --w: min(90vw, 480px); }
+    .app { flex-direction: column; align-items: center; padding: 20px; }
+    .left-panel, .right-panel { flex-direction: row; flex-wrap: wrap; width: 100%; min-width: unset; }
+    .panel { flex: 1; min-width: 180px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Chess<span>mate</span></div>
+  <div class="tagline">Neural Chess Engine · Interpretability Analysis</div>
+</header>
+
+<div class="app">
+
+  <!-- LEFT PANEL -->
+  <div class="left-panel">
+
+    <div class="panel" style="animation-delay:0.05s">
+      <div class="panel-title">Turn</div>
+      <div class="turn-display">
+        <div class="turn-dot white" id="turn-dot"></div>
+        <div class="turn-label" id="turn-label">White to move</div>
+      </div>
+    </div>
+
+    <div class="panel" style="animation-delay:0.1s">
+      <div class="panel-title">Neural Evaluation</div>
+      <div class="score-section">
+        <div class="score-value" id="score-val">0.000</div>
+        <div class="score-bar-wrap">
+          <div class="score-bar" id="score-bar"></div>
+        </div>
+        <div class="score-labels">
+          <span>← Black</span>
+          <span>White →</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" style="animation-delay:0.15s">
+      <div class="panel-title">Status</div>
+      <div class="status-msg" id="status-msg">Select a piece to begin</div>
+    </div>
+
+    <div class="panel" style="animation-delay:0.2s">
+      <div class="panel-title">Controls</div>
+      <div class="controls">
+        <button class="btn primary" onclick="newGame()">⟳ New Game</button>
+        <button class="btn" onclick="undoMove()">↩ Undo Move</button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- BOARD -->
+  <div class="board-wrap">
+    <div class="board-container" id="board-container">
+      <div class="board-grid" id="board"></div>
+      <div class="saliency-overlay" id="saliency-overlay"></div>
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL -->
+  <div class="right-panel">
+
+    <div class="panel" style="animation-delay:0.05s">
+      <div class="panel-title">Saliency Map</div>
+      <div class="toggle-row">
+        <span class="toggle-label">Show heatmap</span>
+        <div class="toggle" id="sal-toggle" onclick="toggleSaliency()"></div>
+      </div>
+      <div class="sal-legend">
+        <span class="sal-legend-label">Low</span>
+        <div class="sal-grad"></div>
+        <span class="sal-legend-label">High</span>
+      </div>
+      <p style="font-size:10px;color:var(--text-dim);margin-top:10px;line-height:1.6">
+        Red squares show which positions the neural network weighted most heavily in its evaluation.
+      </p>
+    </div>
+
+    <div class="panel" style="animation-delay:0.1s">
+      <div class="panel-title">Captured</div>
+      <div style="margin-bottom:8px">
+        <div style="font-size:10px;color:var(--text-dim);margin-bottom:4px">White captured</div>
+        <div class="captured" id="captured-white"></div>
+      </div>
+      <div>
+        <div style="font-size:10px;color:var(--text-dim);margin-bottom:4px">Black captured</div>
+        <div class="captured" id="captured-black"></div>
+      </div>
+    </div>
+
+    <div class="panel" style="animation-delay:0.15s">
+      <div class="panel-title">Move History</div>
+      <div class="move-list" id="move-list">
+        <div style="color:var(--text-dim);font-size:11px">No moves yet</div>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+<script>
+const PIECES = {
+  'P':'♙','N':'♘','B':'♗','R':'♖','Q':'♕','K':'♔',
+  'p':'♟','n':'♞','b':'♝','r':'♜','q':'♛','k':'♚'
+};
+
+const PIECE_NAMES = {
+  'P':'Pawn','N':'Knight','B':'Bishop','R':'Rook','Q':'Queen','K':'King',
+  'p':'Pawn','n':'Knight','b':'Bishop','r':'Rook','q':'Queen','k':'King'
+};
+
+let gameId       = 'game_' + Date.now();
+let selectedSq   = null;
+let legalMoves   = [];
+let lastMove     = null;
+let currentPieces= {};
+let currentSal   = null;
+let showSaliency = false;
+let moveHistory  = [];
+let gameOver     = false;
+
+// ── Build board DOM ──
+function buildBoard() {
+  const grid = document.getElementById('board');
+  const overlay = document.getElementById('saliency-overlay');
+  grid.innerHTML = '';
+  overlay.innerHTML = '';
+
+  const cellSize = 100 / 8;
+
+  for (let rank = 7; rank >= 0; rank--) {
+    for (let file = 0; file < 8; file++) {
+      const sq = document.createElement('div');
+      sq.className = `square ${(rank+file)%2===0?'dark':'light'}`;
+      sq.id = `sq-${file}-${rank}`;
+      sq.dataset.file = file;
+      sq.dataset.rank = rank;
+      sq.onclick = () => handleClick(file, rank);
+
+      // Coords
+      if (file === 0) {
+        const r = document.createElement('span');
+        r.className = 'coord-rank';
+        r.style.color = (rank+file)%2===0 ? '#f0d9b5' : '#b58863';
+        r.textContent = rank + 1;
+        sq.appendChild(r);
+      }
+      if (rank === 0) {
+        const f = document.createElement('span');
+        f.className = 'coord-file';
+        f.style.color = (rank+file)%2===0 ? '#f0d9b5' : '#b58863';
+        f.textContent = 'abcdefgh'[file];
+        sq.appendChild(f);
+      }
+
+      grid.appendChild(sq);
+
+      // Saliency cell
+      const cell = document.createElement('div');
+      cell.className = 'sal-cell';
+      cell.id = `sal-${file}-${rank}`;
+      cell.style.cssText = `
+        left:${file*cellSize}%; top:${(7-rank)*cellSize}%;
+        width:${cellSize}%; height:${cellSize}%;
+      `;
+      overlay.appendChild(cell);
+    }
+  }
+}
+
+// ── Render pieces ──
+function renderPieces(pieces) {
+  // Clear existing pieces
+  document.querySelectorAll('.piece').forEach(p => p.remove());
+  document.querySelectorAll('.square').forEach(sq => sq.classList.remove('has-piece'));
+
+  currentPieces = pieces;
+  for (const [key, piece] of Object.entries(pieces)) {
+    const [file, rank] = key.split(',').map(Number);
+    const sq = document.getElementById(`sq-${file}-${rank}`);
+    if (!sq) continue;
+    sq.classList.add('has-piece');
+    const el = document.createElement('span');
+    el.className = 'piece';
+    el.textContent = PIECES[piece.type] || piece.type;
+    el.style.color = piece.color === 'white' ? '#fffef0' : '#1a1008';
+    sq.appendChild(el);
+  }
+}
+
+// ── Render saliency ──
+function renderSaliency(sal) {
+  currentSal = sal;
+  if (!sal) return;
+  for (let rank = 0; rank < 8; rank++) {
+    for (let file = 0; file < 8; file++) {
+      const cell = document.getElementById(`sal-${file}-${rank}`);
+      if (!cell) continue;
+      const val = sal[rank][file];
+      const alpha = val * 0.65;
+      cell.style.background = val < 0.05 ? 'transparent': `rgba(255,60,30,${alpha})`;
+    }
+  }
+}
+
+// ── Update score ──
+function updateScore(score) {
+  const val = document.getElementById('score-val');
+  const bar = document.getElementById('score-bar');
+  val.textContent = score.toFixed(3);
+  // Map -1..1 to 0..100%
+  const pct = ((score + 1) / 2 * 100).toFixed(1);
+  bar.style.width = pct + '%';
+  if (score > 0.15) val.style.color = '#e8e8e8';
+  else if (score < -0.15) val.style.color = '#888';
+  else val.style.color = 'var(--gold)';
+}
+
+// ── Update turn ──
+function updateTurn(turn) {
+  const dot   = document.getElementById('turn-dot');
+  const label = document.getElementById('turn-label');
+  dot.className   = `turn-dot ${turn}`;
+  label.textContent = turn === 'white' ? 'White to move' : 'Black to move';
+}
+
+// ── Status message ──
+function setStatus(msg, type='') {
+  const el = document.getElementById('status-msg');
+  el.textContent = msg;
+  el.className = `status-msg ${type}`;
+}
+
+// ── Clear highlights ──
+function clearHighlights() {
+  document.querySelectorAll('.square').forEach(sq => {
+    sq.classList.remove('selected','legal','last-from','last-to','in-check');
+  });
+}
+
+// ── Highlight last move ──
+function highlightLastMove(lm) {
+  if (!lm) return;
+  const from = document.getElementById(`sq-${lm.from[0]}-${lm.from[1]}`);
+  const to   = document.getElementById(`sq-${lm.to[0]}-${lm.to[1]}`);
+  if (from) from.classList.add('last-from');
+  if (to)   to.classList.add('last-to');
+}
+
+// ── Handle square click ──
+async function handleClick(file, rank) {
+  if (gameOver) return;
+
+  // If nothing selected — try to select a piece
+  if (selectedSq === null) {
+    const key = `${file},${rank}`;
+    if (!currentPieces[key]) {
+      setStatus('No piece on that square');
+      return;
+    }
+    const piece = currentPieces[key];
+    selectedSq = [file, rank];
+
+    // Fetch legal moves
+    const res  = await fetch('/api/legal_moves', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({game_id: gameId, from: [file, rank]})
+    });
+    const data = await res.json();
+    legalMoves = data.moves;
+
+    clearHighlights();
+    if (lastMove) highlightLastMove(lastMove);
+
+    const sq = document.getElementById(`sq-${file}-${rank}`);
+    if (sq) sq.classList.add('selected');
+
+    legalMoves.forEach(([lf, lr]) => {
+      const lsq = document.getElementById(`sq-${lf}-${lr}`);
+      if (lsq) {
+        lsq.classList.add('legal');
+        if (lsq.classList.contains('has-piece')) lsq.classList.add('has-piece');
+      }
+    });
+
+    const pName = PIECE_NAMES[piece.type] || 'Piece';
+    setStatus(`${piece.color === 'white' ? '⬜' : '⬛'} ${pName} selected — choose destination`);
+    return;
+  }
+
+  // Same square — deselect
+  if (selectedSq[0] === file && selectedSq[1] === rank) {
+    selectedSq = null;
+    legalMoves = [];
+    clearHighlights();
+    if (lastMove) highlightLastMove(lastMove);
+    setStatus('Deselected');
+    return;
+  }
+
+  // Try to move
+  const res  = await fetch('/api/move', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({
+      game_id: gameId,
+      from: selectedSq,
+      to: [file, rank]
+    })
+  });
+  const data = await res.json();
+
+  if (!data.success) {
+    // Maybe clicking another own piece
+    const key = `${file},${rank}`;
+    if (currentPieces[key]) {
+      // Re-select
+      selectedSq = null;
+      legalMoves = [];
+      handleClick(file, rank);
+      return;
+    }
+    setStatus('Illegal move — try again');
+    selectedSq = null;
+    legalMoves = [];
+    clearHighlights();
+    if (lastMove) highlightLastMove(lastMove);
+    return;
+  }
+
+  // Success
+  lastMove   = data.last_move;
+  selectedSq = null;
+  legalMoves = [];
+
+  renderPieces(data.pieces);
+  updateScore(data.score);
+  updateTurn(data.turn);
+  renderSaliency(data.saliency);
+  if (showSaliency) {
+    document.getElementById('saliency-overlay').classList.add('visible');
+  }
+
+  clearHighlights();
+  highlightLastMove(lastMove);
+
+  // Move history
+  moveHistory.push(data.fen);
+  updateMoveList();
+
+  // Status
+  if (data.status.startsWith('checkmate')) {
+    const winner = data.status.split('_')[1];
+    setStatus(`♛ Checkmate! ${winner.charAt(0).toUpperCase()+winner.slice(1)} wins!`, 'win');
+    gameOver = true;
+  } else if (data.status === 'stalemate') {
+    setStatus('Stalemate — it\'s a draw!', 'win');
+    gameOver = true;
+  } else if (data.status === 'check') {
+    setStatus('Check!', 'check');
+    // Highlight king
+    for (const [key, piece] of Object.entries(data.pieces)) {
+      const turn = data.turn;
+      if ((piece.type === 'k' && turn === 'black') ||
+          (piece.type === 'K' && turn === 'white')) {
+        const [kf, kr] = key.split(',').map(Number);
+        const ksq = document.getElementById(`sq-${kf}-${kr}`);
+        if (ksq) ksq.classList.add('in-check');
+      }
+    }
+  } else {
+    setStatus('Move played — your turn');
+  }
+}
+
+// ── Move list ──
+function updateMoveList() {
+  const list = document.getElementById('move-list');
+  if (moveHistory.length === 0) {
+    list.innerHTML = '<div style="color:var(--text-dim);font-size:11px">No moves yet</div>';
+    return;
+  }
+  // Simple move counter
+  list.innerHTML = moveHistory.map((_, i) => {
+    if (i % 2 === 0) {
+      const moveNum = Math.floor(i/2) + 1;
+      return `<div class="move-pair">
+        <span class="move-num">${moveNum}.</span>
+        <span class="move-san">...</span>
+        <span class="move-san">${i+1 < moveHistory.length ? '...' : ''}</span>
+      </div>`;
+    }
+    return '';
+  }).join('');
+  list.scrollTop = list.scrollHeight;
+}
+
+// ── Saliency toggle ──
+function toggleSaliency() {
+  showSaliency = !showSaliency;
+  const toggle  = document.getElementById('sal-toggle');
+  const overlay = document.getElementById('saliency-overlay');
+  toggle.classList.toggle('on', showSaliency);
+  overlay.classList.toggle('visible', showSaliency);
+  if (showSaliency && currentSal) renderSaliency(currentSal);
+}
+
+// ── New game ──
+async function newGame() {
+  gameOver     = false;
+  selectedSq   = null;
+  legalMoves   = [];
+  lastMove     = null;
+  moveHistory  = [];
+  gameId       = 'game_' + Date.now();
+
+  const res  = await fetch('/api/new_game', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({game_id: gameId})
+  });
+  const data = await res.json();
+
+  renderPieces(data.pieces);
+  updateScore(data.score);
+  updateTurn(data.turn);
+  renderSaliency(data.saliency);
+  clearHighlights();
+  updateMoveList();
+  setStatus('New game started — White to move');
+}
+
+// ── Undo ──
+async function undoMove() {
+  if (gameOver) gameOver = false;
+  const res  = await fetch('/api/undo', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({game_id: gameId})
+  });
+  const data = await res.json();
+  if (!data.success) { setStatus('Nothing to undo'); return; }
+
+  moveHistory.pop();
+  selectedSq = null;
+  legalMoves = [];
+  lastMove   = null;
+
+  renderPieces(data.pieces);
+  updateScore(data.score);
+  updateTurn(data.turn);
+  renderSaliency(data.saliency);
+  clearHighlights();
+  updateMoveList();
+  setStatus('Move undone');
+}
+
+// ── Init ──
+buildBoard();
+newGame();
+</script>
+</body>
+</html>
