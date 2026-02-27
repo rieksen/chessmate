@@ -130,7 +130,7 @@ Concepts probed:
 
 ## Author
 
-**Wacal Gideon**  
+**Taban Michael**  
 BSc Artificial Intelligence & Machine Learning  
 ISBAT University · Semester 6  
-gideonwacal33@gmail.com
+thekidtaban@gmail.com
